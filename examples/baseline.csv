@@ -1,0 +1,2 @@
+measured_at,pg_version,live_rows,heap_bytes,dead_rows,dead_percent,free_percent,estimated_dead_rows,last_autovacuum,index_bytes,leaf_pages,avg_leaf_density,leaf_fragmentation
+2026-12-10 13:08:45.257788+00,17.12 (Debian 17.12-1.pgdg12+1),100000,37240832,0,0,1.92,0,2026-12-10 13:08:04.553498+00,2260992,274,89.83,0

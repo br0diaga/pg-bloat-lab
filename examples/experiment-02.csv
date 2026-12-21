@@ -1,0 +1,4 @@
+measured_at,pg_version,run_schema,phase,live_rows,heap_bytes,index_bytes,tree_level,leaf_pages,avg_leaf_density,leaf_fragmentation,reindex_ms
+2026-12-11 07:56:58.918385+00,17.12 (Debian 17.12-1.pgdg12+1),btree_20261211_075658_717175,baseline,100000,37240832,2260992,1,274,89.83,0,
+2026-12-11 07:56:59.019449+00,17.12 (Debian 17.12-1.pgdg12+1),btree_20261211_075658_717175,after_insert,130000,48414720,4513792,2,547,58.6,49.91,
+2026-12-11 07:56:59.059541+00,17.12 (Debian 17.12-1.pgdg12+1),btree_20261211_075658_717175,after_reindex,130000,48414720,2949120,2,356,89.88,0,32.573

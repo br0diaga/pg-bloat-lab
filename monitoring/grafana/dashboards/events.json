@@ -1,0 +1,387 @@
+{
+  "uid": "pg-bloat-events",
+  "title": "PostgreSQL: разрастание public.events",
+  "tags": [
+    "postgresql",
+    "bloat",
+    "курсовая"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Доступность экспортера",
+      "description": "Значение 1 означает, что Prometheus успешно опрашивает /metrics.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "up{job=\"postgresql\"}",
+          "legendFormat": "Экспортер",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Сбор недоступен",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Сбор работает",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Время с последнего autovacuum",
+      "description": "Панель показывает время, прошедшее с последнего autovacuum таблицы. Пока записи в статистике нет, ряд отсутствует.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "time() - pg_bloat_last_autovacuum_timestamp_seconds{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}",
+          "legendFormat": "С момента очистки",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Размер heap",
+      "description": "Основной файл таблицы public.events. Значение можно сверить с pg_relation_size.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "pg_bloat_heap_bytes{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}",
+          "legendFormat": "Heap",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Размер индексов",
+      "description": "Суммарный размер индексов public.events. В исходной схеме у таблицы один B-tree.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "pg_bloat_index_bytes{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}",
+          "legendFormat": "Индексы",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Живые версии",
+      "description": "Оценка n_live_tup из pg_stat_user_tables. Показывает динамику количества живых строк.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "pg_bloat_live_rows{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}",
+          "legendFormat": "Живые версии",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "Мёртвые версии",
+      "description": "Оценка n_dead_tup. Для интерпретации сопоставьте её с размером heap и временем autovacuum.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "pg_bloat_dead_rows{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}",
+          "legendFormat": "Мёртвые версии",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Изменения строк за минуту",
+      "description": "Прирост счётчиков вставленных, обновлённых и удалённых строк за скользящую минуту.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bloat-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "increase(pg_bloat_inserts_total{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}[1m])",
+          "legendFormat": "INSERT",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "increase(pg_bloat_updates_total{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}[1m])",
+          "legendFormat": "UPDATE",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bloat-prometheus"
+          },
+          "expr": "increase(pg_bloat_deletes_total{job=\"postgresql\",schema_name=\"public\",table_name=\"events\"}[1m])",
+          "legendFormat": "DELETE",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

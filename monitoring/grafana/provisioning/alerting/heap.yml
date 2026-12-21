@@ -1,0 +1,44 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: postgres-bloat-lab
+    folder: PostgreSQL
+    interval: 10s
+    rules:
+      - uid: events-heap-growth
+        title: Рост heap таблицы events
+        condition: C
+        for: 30s
+        noDataState: NoData
+        execErrState: Error
+        annotations:
+          summary: Проверьте версии строк, свободное место и историю autovacuum для public.events
+        data:
+          - refId: A
+            datasourceUid: bloat-prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                100 * (pg_bloat_heap_bytes{job="postgresql"} /
+                pg_bloat_heap_bytes{job="postgresql"} offset 2m - 1)
+          - refId: B
+            datasourceUid: bloat-prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: B
+              instant: true
+              range: false
+              expr: |
+                100 * abs(pg_bloat_live_rows{job="postgresql"} -
+                pg_bloat_live_rows{job="postgresql"} offset 2m) /
+                clamp_min(pg_bloat_live_rows{job="postgresql"} offset 2m, 1)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: '($A > 15) && ($B < 2)'

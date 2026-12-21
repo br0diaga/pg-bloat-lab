@@ -1,0 +1,93 @@
+name: pg-bloat-course
+x-defaults: &defaults
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    <<: *defaults
+    networks: [database]
+    mem_limit: 2g
+    build: ./db
+    environment:
+      POSTGRES_DB: bloat_lab
+      POSTGRES_USER: lab_admin
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ./lab up}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?Run ./lab up}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab_admin", "-d", "bloat_lab"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/01.sql:ro
+      - ./monitoring/init-monitoring.sql:/docker-entrypoint-initdb.d/02.sql:ro
+  sql-exporter:
+    <<: *defaults
+    networks: [database, metrics]
+    mem_limit: 256m
+    image: burningalchemist/sql_exporter:0.24.10
+    user: "${LAB_UID:?Run ./lab up}:${LAB_GID:?Run ./lab up}"
+    read_only: true
+    cap_drop: [ALL]
+    command: ["-config.file=/etc/sql-exporter/sql_exporter.yml"]
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./.local/sql_exporter.yml:/etc/sql-exporter/sql_exporter.yml:ro
+
+  prometheus:
+    <<: *defaults
+    networks: [metrics, visualization]
+    mem_limit: 768m
+    image: prom/prometheus:v3.13.7
+    depends_on:
+      - sql-exporter
+    ports:
+      - "127.0.0.1:${BLOAT_PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    <<: *defaults
+    networks: [visualization]
+    mem_limit: 768m
+    image: grafana/grafana:13.4.0
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Run ./lab up}
+    ports:
+      - "127.0.0.1:${BLOAT_GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/lab-dashboards:ro
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  pgdata:
+
+networks:
+  database:
+    internal: true
+  metrics:
+    internal: true
+  visualization: {}

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Local course lab. Never print or pass passwords on the command line."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess as sp
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+os.chdir(Path(__file__).resolve().parent)
+os.umask(0o077)
+local = Path(".local")
+local.mkdir(exist_ok=True)
+local.chmod(0o700)
+lock = (local / "lock").open("a")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit("Another lab command is running in this checkout.")
+compose = ["docker", "compose", "-f", "compose.yml"]
+
+
+def configure():
+    env = Path(".env")
+    keys = ("DB_PASSWORD", "METRICS_PASSWORD", "GRAFANA_PASSWORD")
+    if not env.exists():
+        project = os.getenv("COMPOSE_PROJECT_NAME", "pg-bloat-course")
+        volumes = sp.check_output(["docker", "volume", "ls", "-q", "--filter",
+                                   "label=com.docker.compose.project=" + project])
+        if volumes.strip():
+            sys.exit("Existing volumes found. Restore the original .env first.")
+        env.write_text("".join(f"{key}={secrets.token_hex(18)}\n" for key in keys))
+    env.chmod(0o600)
+    values = dict(line.split("=", 1) for line in env.read_text().splitlines()
+                  if "=" in line and not line.startswith("#"))
+    for key in keys:
+        if not re.fullmatch("[a-f0-9]{36}", values.get(key, "")):
+            sys.exit(f"Invalid {key} in .env (expected 36 lowercase hex characters)")
+        os.environ[key] = values[key]
+    if len({values[k] for k in keys}) != len(keys):
+        sys.exit("Passwords must be distinct.")
+    ids = dict(LAB_UID=str(os.getuid()), LAB_GID=str(os.getgid()))
+    if any(values.get(k) != v for k, v in ids.items()):
+        lines = [line for line in env.read_text().splitlines() if line.split("=", 1)[0] not in ids]
+        lines.extend(f"{k}={v}" for k, v in ids.items())
+        tmp_env = local / "env.tmp"
+        tmp_env.write_text("\n".join(lines) + "\n")
+        tmp_env.replace(env)
+    os.environ.update(ids)
+    template = Path("monitoring/sql_exporter.yml").read_text()
+    target = local / "sql_exporter.yml"
+    content = template.replace("__METRICS_PASSWORD__", values["METRICS_PASSWORD"])
+    if not target.exists() or target.read_text() != content:
+        tmp = local / "config.tmp"
+        tmp.write_text(content)
+        tmp.replace(target)
+    target.chmod(0o600)
+
+
+def db(sql, output=None):
+    sp.run(compose + ["exec", "-T", "db", "psql", "-Xq", "--csv", "-v",
+                      "ON_ERROR_STOP=1", "-U", "lab", "-d", "bloat_lab", "-f", "-"],
+           input=sql, text=True, stdout=output, check=True)
+
+
+def ready():
+    port = os.getenv("BLOAT_PROMETHEUS_PORT", "9090")
+    query = urllib.parse.urlencode({"query": "pg_bloat_heap_bytes and on(job,instance) (up == 1)"})
+    url = f"http://127.0.0.1:{port}/api/v1/query?{query}"
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for _ in range(20):
+        try:
+            with client.open(url, timeout=3) as response:
+                if json.load(response)["data"]["result"]:
+                    print("OK: Prometheus received heap metrics")
+                    return
+        except OSError:
+            pass
+        time.sleep(2)
+    sys.exit("No heap metrics. Check ./lab status and exporter logs.")
+
+
+def main(action):
+    if action == "up":
+        configure()
+        sp.run(compose + ["up", "-d", "--wait", "--wait-timeout", "100"], check=True)
+        ready()
+    elif action == "down":
+        sp.run(compose + ["down"], check=True)
+    elif action == "status":
+        sp.run(compose + ["ps", "-a"], check=True)
+        db("SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size, "
+           "reloptions FROM pg_class WHERE oid='public.events'::regclass; "
+           "SELECT schema_name FROM public.experiment_runs ORDER BY 1;")
+    elif action == "run":
+        Path("results").mkdir(exist_ok=True)
+        for name in ("measure", "experiment-01", "experiment-02"):
+            tmp = Path(f"results/{name}.tmp")
+            with tmp.open("w") as out:
+                db(Path(f"sql/{name}.sql").read_text(), out)
+            print(tmp.replace(tmp.with_suffix(".csv")))
+    elif action == "test":
+        if not Path("results/experiment-02.csv").is_file():
+            sys.exit("Run ./lab run first.")
+        sp.run([sys.executable, "tests/check.py"], check=True)
+    elif action == "cleanup":
+        db("SELECT schema_name FROM public.experiment_runs ORDER BY 1;")
+        if input("Drop registered experiment tables and schemas? Type CLEAN: ") == "CLEAN":
+            db(Path("sql/cleanup.sql").read_text())
+    elif action == "recover":
+        db(Path("sql/recover.sql").read_text())
+    elif action in ("update", "insert"):
+        demo(action)
+    else:
+        sys.exit("Usage: ./lab up | run | test | status | update | insert | recover | cleanup | down")
+
+
+def demo(action):
+    db(Path("sql/check-demo.sql").read_text())
+    compact = "VACUUM (FULL, ANALYZE) public.events;"
+    db(compact)
+    print("Collecting a stable baseline for 130 seconds...", flush=True)
+    time.sleep(130)
+    try:
+        if action == "update":
+            db("ALTER TABLE public.events SET (autovacuum_enabled=false);")
+            for limit in (40000, 80000, 120000):
+                db(f"UPDATE public.events SET payload=payload WHERE event_key > {limit-40000} AND event_key <= {limit};")
+                print(f"Updated {limit//2} rows", flush=True)
+                time.sleep(20)
+            db("VACUUM (TRUNCATE FALSE) public.events;")
+            time.sleep(30)
+        else:
+            db(Path("sql/control.sql").read_text())
+            print("Inserted 20000 rows", flush=True)
+            time.sleep(90)
+    finally:
+        db(Path("sql/recover.sql").read_text())
+    db(compact)
+
+
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+try:
+    main(sys.argv[1] if len(sys.argv) == 2 else "")
+except sp.CalledProcessError as error:
+    sys.exit(error.returncode)

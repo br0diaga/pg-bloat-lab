@@ -1,0 +1,13 @@
+.env*
+.local/
+results/
+.DS_Store
+*.log
+*.mov
+*.mp4
+*.docx
+__pycache__/
+.secrets/
+*.pem
+*.key
+*.tar

@@ -1,0 +1,78 @@
+target:
+  data_source_name: postgres://bloat_metrics:__METRICS_PASSWORD__@db:5432/bloat_lab?sslmode=disable
+  collectors: [events]
+
+collectors:
+  - collector_name: events
+    queries:
+      - query_name: events_stats
+        query: |
+          SELECT schemaname AS schema_name,
+                 relname AS table_name,
+                 pg_relation_size(relid) AS heap_bytes,
+                 pg_indexes_size(relid) AS index_bytes,
+                 n_live_tup AS live_rows,
+                 n_dead_tup AS dead_rows,
+                 n_tup_ins AS inserts,
+                 n_tup_upd AS updates,
+                 n_tup_del AS deletes
+          FROM pg_stat_user_tables
+          WHERE schemaname = 'public' AND relname = 'events';
+      - query_name: events_autovacuum
+        query: |
+          SELECT schemaname AS schema_name,
+                 relname AS table_name,
+                 extract(epoch FROM last_autovacuum)::double precision AS vacuum_epoch
+          FROM pg_stat_user_tables
+          WHERE schemaname = 'public' AND relname = 'events'
+                AND last_autovacuum IS NOT NULL;
+
+    metrics:
+      - metric_name: pg_bloat_heap_bytes
+        type: gauge
+        help: Size in bytes of the main relation fork.
+        key_labels: [schema_name, table_name]
+        values: [heap_bytes]
+        query_ref: events_stats
+      - metric_name: pg_bloat_index_bytes
+        type: gauge
+        help: Combined size of the table indexes in bytes.
+        key_labels: [schema_name, table_name]
+        values: [index_bytes]
+        query_ref: events_stats
+      - metric_name: pg_bloat_live_rows
+        type: gauge
+        help: Estimated number of live tuples.
+        key_labels: [schema_name, table_name]
+        values: [live_rows]
+        query_ref: events_stats
+      - metric_name: pg_bloat_dead_rows
+        type: gauge
+        help: Estimated number of dead tuples.
+        key_labels: [schema_name, table_name]
+        values: [dead_rows]
+        query_ref: events_stats
+      - metric_name: pg_bloat_inserts_total
+        type: counter
+        help: Number of rows inserted since the statistics reset.
+        key_labels: [schema_name, table_name]
+        values: [inserts]
+        query_ref: events_stats
+      - metric_name: pg_bloat_updates_total
+        type: counter
+        help: Number of rows updated since the statistics reset.
+        key_labels: [schema_name, table_name]
+        values: [updates]
+        query_ref: events_stats
+      - metric_name: pg_bloat_deletes_total
+        type: counter
+        help: Number of rows deleted since the statistics reset.
+        key_labels: [schema_name, table_name]
+        values: [deletes]
+        query_ref: events_stats
+      - metric_name: pg_bloat_last_autovacuum_timestamp_seconds
+        type: gauge
+        help: Unix timestamp of the last autovacuum, when known.
+        key_labels: [schema_name, table_name]
+        values: [vacuum_epoch]
+        query_ref: events_autovacuum
